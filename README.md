@@ -32,7 +32,7 @@ The original academic report documents a normalized 11-table schema and a SQL mi
 ## Database Information
 
 The application connects to an existing PostgreSQL database (`koperasidb`, schema `unf`) with two tables:
-- `unf.items` (348 products: `item_id`, `kode_item`, `barcode`, `nama_item`, `stok`, `satuan`, `rak`, `jenis`, `merek`, `harga_pokok`, `harga_jual`, `tipe`, `mata_uang`, `stok_min`)
+- `unf.items` (348 source rows: `item_id`, `kode_item`, `barcode`, `nama_item`, `stok`, `satuan`, `rak`, `jenis`, `merek`, `harga_pokok`, `harga_jual`, `tipe`, `mata_uang`, `stok_min`)
 - `unf.suppliers` (76 suppliers: `supplier_id`, `kode_supplier`, `nama`, `alamat`, `kota`, `provinsi`, `negara`, `kode_pos`, `telepon`, `fax`, `kontak`, `email`, `mata_uang`)
 
 > **Note:** Because the existing schema does not include a persistent sales or stock-movement table, POS stock deductions are persisted directly to `unf.items` while sale receipts are tracked in the active Streamlit session.
