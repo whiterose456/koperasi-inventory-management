@@ -25,6 +25,10 @@ A PostgreSQL-backed inventory management and Point of Sale (POS) web application
 - `database.py`: Environment-based PostgreSQL connection management (`DATABASE_URL` or `DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`/`DB_PASSWORD`/`DB_SCHEMA`).
 - `tests/test_app.py`: Automated integration and validation tests against PostgreSQL.
 
+## Relationship to the Original Database Report
+
+The original academic report documents a normalized 11-table schema and a SQL migration exercise. Its recorded migration results (including 251 products, 280 product-unit rows, 129 opening stock movements, and 45 data exceptions) describe that documented exercise. They are not the current application's live schema or current row counts. The inspected application database currently contains only the two source tables listed below in schema `unf`. The normalized schema has not yet been deployed to this application database.
+
 ## Database Information
 
 The application connects to an existing PostgreSQL database (`koperasidb`, schema `unf`) with two tables:
