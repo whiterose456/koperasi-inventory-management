@@ -484,3 +484,89 @@ def get_inventory_summary_by_uom() -> list[dict[str, Any]]:
                 """
             )
             return cur.fetchall()
+
+
+# ---------------------------------------------------------------------------
+# Schema Introspection & ACID Lab
+# ---------------------------------------------------------------------------
+
+def get_schema_overview() -> list[dict[str, Any]]:
+    """Inspect all non-system schemas and tables in the connected PostgreSQL database."""
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT table_schema, table_name, table_type
+                FROM information_schema.tables
+                WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+                ORDER BY table_schema, table_name
+                """
+            )
+            tables = cur.fetchall()
+            results: list[dict[str, Any]] = []
+            for t in tables:
+                schema_name = t["table_schema"]
+                table_name = t["table_name"]
+                cur.execute(f'SELECT COUNT(*)::int AS cnt FROM "{schema_name}"."{table_name}"')
+                cnt = cur.fetchone()["cnt"]
+                results.append(
+                    {
+                        "schema": schema_name,
+                        "table": table_name,
+                        "type": t["table_type"],
+                        "row_count": cnt,
+                    }
+                )
+            return results
+
+
+class _SimulatedRollbackError(RuntimeError):
+    """Internal exception used to demonstrate PostgreSQL transaction rollback."""
+
+
+def run_acid_rollback_demo(item_id: int, deduct_qty: float | Decimal = 1) -> dict[str, Any]:
+    """
+    Demonstrate an atomic PostgreSQL ROLLBACK on unf.items:
+    1. Read stock before transaction.
+    2. Inside a transaction, deduct deduct_qty and read the uncommitted stock.
+    3. Raise an error to force PostgreSQL ROLLBACK.
+    4. Read stock after rollback to prove no change persisted.
+    """
+    qty = _to_decimal(deduct_qty, "Deduct quantity")
+    if qty <= 0:
+        raise ValidationError("Deduct quantity must be greater than zero.")
+
+    before_item = get_item_by_id(item_id)
+    if not before_item:
+        raise ValidationError(f"Item ID {item_id} not found.")
+    stock_before = Decimal(str(before_item["stok"]))
+    stock_during: Decimal | None = None
+
+    try:
+        with get_connection() as conn:
+            with conn.transaction():
+                with conn.cursor(row_factory=dict_row) as cur:
+                    cur.execute(
+                        "SELECT COALESCE(stok, 0) AS stok FROM items WHERE item_id = %s FOR UPDATE",
+                        (item_id,),
+                    )
+                    cur.execute(
+                        "UPDATE items SET stok = COALESCE(stok, 0) - %s WHERE item_id = %s RETURNING stok",
+                        (qty, item_id),
+                    )
+                    stock_during = Decimal(str(cur.fetchone()["stok"]))
+                    raise _SimulatedRollbackError("Simulated failure after stock deduction.")
+    except _SimulatedRollbackError:
+        pass
+
+    after_item = get_item_by_id(item_id)
+    stock_after = Decimal(str(after_item["stok"]))
+    return {
+        "item_id": item_id,
+        "nama_item": before_item["nama_item"],
+        "deduct_qty": qty,
+        "stock_before": stock_before,
+        "stock_during_tx": stock_during,
+        "stock_after_rollback": stock_after,
+        "rolled_back": stock_before == stock_after,
+    }

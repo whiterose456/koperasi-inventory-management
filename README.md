@@ -10,18 +10,13 @@ A PostgreSQL-backed inventory management and Point of Sale (POS) web application
 
 ## Main Features
 
-1. **Dashboard**
-   - Live inventory metrics from PostgreSQL: total products, total stock units, low-stock alerts, out-of-stock count, total suppliers, and inventory cost/retail valuation.
-   - Low-stock alerts table and inventory breakdown by category (`jenis`).
-2. **Item Registry**
-   - Search and filter products by name, code, barcode, brand, category (`jenis`), unit (`satuan`), and low-stock status.
-   - Inspect full item details, register new products, update units of measurement (`satuan`), and browse the supplier directory.
-3. **Point of Sale (POS)**
-   - Multi-item cart with unit (`satuan`) and available stock validation, subtotal calculation, and total price.
-   - Atomic PostgreSQL transactions (`SELECT ... FOR UPDATE` + `UPDATE`) that prevent negative stock and roll back on any failure.
-4. **Audit & Reports**
-   - Full stock status and valuation report (`Out of Stock`, `Low Stock`, `In Stock`).
-   - Inventory summary by unit of measurement (`satuan`) and session sales log.
+1. **Dashboard**: Live inventory metrics (`Total Products`, `Total Stock Units`, `Low-Stock Alerts`, `Total Suppliers`, `Out of Stock`, `Inventory Cost Value`, `Inventory Retail Value`), low-stock alerts table, and category breakdown.
+2. **Item Registry**: Search and filter products by name, code, barcode, brand, category (`jenis`), unit (`satuan`), and low-stock status; inspect item details; register new products; update units of measurement (`satuan`).
+3. **Mitra & Suppliers**: Searchable supplier directory backed by `unf.suppliers`.
+4. **Point of Sale (POS)**: Multi-item cart with unit (`satuan`) and available stock validation, subtotal calculation, and atomic PostgreSQL transactions (`SELECT ... FOR UPDATE` + `UPDATE`) that prevent negative stock and roll back on any failure.
+5. **Transactions**: Session-only log of POS receipts (explicitly labeled as session-only while stock deductions persist in `unf.items`).
+6. **Schema & ACID Lab**: Live PostgreSQL schema introspection and an interactive ACID `ROLLBACK` demonstration on `unf.items`.
+7. **Audit Trail**: Full stock status and valuation report (`Out of Stock`, `Low Stock`, `In Stock`) and summary by unit of measurement (`satuan`).
 
 ## Architecture Overview
 
@@ -80,5 +75,24 @@ python -m unittest tests/test_app.py -v
 ### Point of Sale (POS)
 ![Point of Sale](docs/screenshots/point-of-sale.png)
 
-### Audit & Reports
-![Audit & Reports](docs/screenshots/audit-reports.png)
+### Audit Trail
+![Audit Trail](docs/screenshots/audit-trail.png)
+
+### Mitra & Suppliers
+![Mitra & Suppliers](docs/screenshots/mitra-suppliers.png)
+
+### Schema & ACID Lab
+![Schema & ACID Lab](docs/screenshots/schema-acid-lab.png)
+
+## 5–7 Minute Demonstration Sequence
+
+1. **Dashboard (1 min):** Show live PostgreSQL connection (`koperasidb` / `unf`), 348 products, 76 suppliers, low-stock alerts, and inventory valuation.
+2. **Item Registry & Mitra/Suppliers (1.5 min):** Search/filter products, inspect an item, and show the `Mitra & Suppliers` directory.
+3. **Point of Sale — Commit & Insufficient Stock (2 min):** Add an item to the cart, confirm the sale, and show the deducted stock persisting in `unf.items`. Attempt to order more than available stock to show rejection.
+4. **Transactions & Audit Trail (1 min):** Show the session receipt in `Transactions` and the updated stock status in `Audit Trail`.
+5. **Schema & ACID Lab (1 min):** Show live schema introspection (`unf.items`, `unf.suppliers`) and click **Run Simulated Failure & Rollback** to prove `ROLLBACK` restores the exact original stock.
+
+## Known Limitations
+
+- The existing `koperasidb` database contains only the unnormalized `unf.items` (348 rows) and `unf.suppliers` (76 rows) tables; the 11-table normalized schema from the original database report is not deployed in `koperasidb`.
+- Because no persistent sales or stock-movement table exists in `koperasidb`, POS stock deductions are persisted in `unf.items`, while sale receipts in `Transactions` are held in the active Streamlit session.

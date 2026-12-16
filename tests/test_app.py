@@ -10,10 +10,12 @@ from services import (
     get_inventory_summary_by_uom,
     get_item_by_id,
     get_low_stock_items,
+    get_schema_overview,
     get_stock_status_report,
     list_items,
     list_suppliers,
     process_sale,
+    run_acid_rollback_demo,
 )
 
 
@@ -105,6 +107,18 @@ class TestKoperasiInventory(unittest.TestCase):
         self.assertIn("stock_status", report[0])
         uom_summary = get_inventory_summary_by_uom()
         self.assertGreater(len(uom_summary), 0)
+
+    def test_schema_overview_and_acid_rollback_demo(self):
+        overview = get_schema_overview()
+        tables = {(r["schema"], r["table"]) for r in overview}
+        self.assertIn(("unf", "items"), tables)
+        self.assertIn(("unf", "suppliers"), tables)
+
+        items = [r for r in list_items(limit=50) if Decimal(str(r["stok"])) >= 1]
+        res = run_acid_rollback_demo(items[0]["item_id"], deduct_qty=1)
+        self.assertTrue(res["rolled_back"])
+        self.assertEqual(res["stock_before"], res["stock_after_rollback"])
+        self.assertEqual(res["stock_during_tx"], res["stock_before"] - 1)
 
 
 if __name__ == "__main__":

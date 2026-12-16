@@ -15,10 +15,12 @@ from services import (
     get_item_by_id,
     get_item_filter_options,
     get_low_stock_items,
+    get_schema_overview,
     get_stock_status_report,
     list_items,
     list_suppliers,
     process_sale,
+    run_acid_rollback_demo,
     update_item_uom,
 )
 
@@ -48,7 +50,15 @@ st.sidebar.caption("Lanud Abdulrachman Saleh")
 
 page = st.sidebar.radio(
     "Navigation",
-    ["Dashboard", "Item Registry", "Point of Sale", "Audit & Reports"],
+    [
+        "Dashboard",
+        "Item Registry",
+        "Mitra & Suppliers",
+        "Point of Sale",
+        "Transactions",
+        "Schema & ACID Lab",
+        "Audit Trail",
+    ],
 )
 
 st.sidebar.divider()
@@ -224,7 +234,22 @@ elif page == "Item Registry":
 
 
 # ---------------------------------------------------------------------------
-# 3. Point of Sale (POS)
+# 3. Mitra & Suppliers
+# ---------------------------------------------------------------------------
+elif page == "Mitra & Suppliers":
+    st.title("Mitra & Suppliers")
+    st.caption("Supplier directory backed by `unf.suppliers`.")
+    sup_search = st.text_input("Search suppliers (name, code, city)")
+    suppliers = list_suppliers(search=sup_search)
+    st.caption(f"Showing {len(suppliers)} supplier(s)")
+    if suppliers:
+        st.dataframe(pd.DataFrame(suppliers), use_container_width=True, hide_index=True)
+    else:
+        st.info("No suppliers found.")
+
+
+# ---------------------------------------------------------------------------
+# 4. Point of Sale (POS)
 # ---------------------------------------------------------------------------
 elif page == "Point of Sale":
     st.title("Point of Sale (POS)")
@@ -330,40 +355,77 @@ elif page == "Point of Sale":
 
 
 # ---------------------------------------------------------------------------
-# 4. Audit & Reports
+# 5. Transactions
 # ---------------------------------------------------------------------------
-elif page == "Audit & Reports":
-    st.title("Audit & Reports")
-    tab_stock, tab_uom, tab_sales = st.tabs(
-        ["Stock Status & Valuation", "Summary by Unit (UOM)", "Session Sales Log"]
+elif page == "Transactions":
+    st.title("Transactions")
+    st.warning(
+        "Session-only log: `koperasidb` (`unf.items`, `unf.suppliers`) does not include a persistent sales table. "
+        "Stock deductions from POS are persisted in `unf.items`, while sale receipts below are held in the current Streamlit session."
+    )
+    if st.session_state["sales_history"]:
+        for idx, sale in enumerate(reversed(st.session_state["sales_history"]), start=1):
+            with st.expander(f"Sale #{idx} · {sale['timestamp']} · {_format_idr(sale['total_amount'])}", expanded=(idx == 1)):
+                if sale["note"]:
+                    st.write("Note:", sale["note"])
+                st.dataframe(pd.DataFrame(sale["lines"]), use_container_width=True, hide_index=True)
+    else:
+        st.info("No sales recorded in this session yet. Process a sale in Point of Sale to see it here.")
+
+
+# ---------------------------------------------------------------------------
+# 6. Schema & ACID Lab
+# ---------------------------------------------------------------------------
+elif page == "Schema & ACID Lab":
+    st.title("Schema & ACID Lab")
+    st.caption("Live PostgreSQL schema inspection and interactive ACID transaction demonstrations.")
+
+    st.subheader("1. Live PostgreSQL Schema Inspection")
+    schema_rows = get_schema_overview()
+    st.dataframe(pd.DataFrame(schema_rows), use_container_width=True, hide_index=True)
+    st.info(
+        "Relationship to Original Report: The normalized 11-table schema from the database report is not present in `koperasidb`. "
+        "This prototype operates directly on the existing `unf.items` and `unf.suppliers` tables without destructive migrations."
     )
 
+    st.divider()
+    st.subheader("2. Interactive ACID Rollback Demonstration")
+    st.write(
+        "This test opens a real PostgreSQL transaction (`BEGIN`), deducts stock from `unf.items`, "
+        "reads the uncommitted value, then intentionally raises an error to trigger `ROLLBACK`."
+    )
+    lab_items = [r for r in list_items(limit=100) if float(r["stok"]) >= 1]
+    if lab_items:
+        lab_map = {f"{r['item_id']} - {r['nama_item']} (stok: {float(r['stok']):g})": r["item_id"] for r in lab_items}
+        chosen_label = st.selectbox("Select item for rollback test", list(lab_map.keys()))
+        if st.button("Run Simulated Failure & Rollback"):
+            res = run_acid_rollback_demo(lab_map[chosen_label], deduct_qty=1)
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Stock Before TX", f"{float(res['stock_before']):g}")
+            c2.metric("Uncommitted Stock (In TX)", f"{float(res['stock_during_tx']):g}")
+            c3.metric("Stock After ROLLBACK", f"{float(res['stock_after_rollback']):g}")
+            if res["rolled_back"]:
+                st.success("ROLLBACK verified: PostgreSQL restored the exact original stock.")
+            else:
+                st.error("Rollback verification failed.")
+
+
+# ---------------------------------------------------------------------------
+# 7. Audit Trail
+# ---------------------------------------------------------------------------
+elif page == "Audit Trail":
+    st.title("Audit Trail & Inventory Reports")
+    st.caption("Live stock status, valuation, and unit summaries from `unf.items`.")
+    tab_stock, tab_uom = st.tabs(["Stock Status & Valuation", "Summary by Unit (UOM)"])
+
     with tab_stock:
-        st.subheader("Current Stock Status")
         report = get_stock_status_report()
         if report:
-            df_rep = pd.DataFrame(report)
-            st.dataframe(df_rep, use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(report), use_container_width=True, hide_index=True)
         else:
             st.info("No items in database.")
 
     with tab_uom:
-        st.subheader("Inventory Summary by Unit of Measurement")
         uom_summary = get_inventory_summary_by_uom()
         if uom_summary:
             st.dataframe(pd.DataFrame(uom_summary), use_container_width=True, hide_index=True)
-
-    with tab_sales:
-        st.subheader("Session Sales History")
-        st.caption(
-            "Note: The existing PostgreSQL schema (`unf.items`, `unf.suppliers`) does not include a persistent sales/movement table, "
-            "so sales recorded during this demo session are shown here while stock deductions are persisted in `unf.items`."
-        )
-        if st.session_state["sales_history"]:
-            for idx, sale in enumerate(reversed(st.session_state["sales_history"]), start=1):
-                with st.expander(f"Sale #{idx} · {sale['timestamp']} · {_format_idr(sale['total_amount'])}"):
-                    if sale["note"]:
-                        st.write("Note:", sale["note"])
-                    st.dataframe(pd.DataFrame(sale["lines"]), use_container_width=True, hide_index=True)
-        else:
-            st.info("No sales recorded in this session yet.")
